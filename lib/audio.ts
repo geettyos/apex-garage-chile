@@ -19,7 +19,12 @@ export type Sfx =
   | 'cash'
   | 'connector'
   | 'relay'
-  | 'scan';
+  | 'scan'
+  | 'starterClick'
+  | 'spray'
+  | 'tape'
+  | 'nut'
+  | 'toggle';
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -169,11 +174,28 @@ class AudioEngine {
         this.tone(1400, 0.05, 'square', 0.08);
         this.tone(1800, 0.05, 'square', 0.08, 0.07);
         break;
+      case 'starterClick':
+        this.noise(0.03, 1400, 3, 0.7);
+        this.tone(70, 0.08, 'square', 0.15);
+        break;
+      case 'spray':
+        this.noise(0.7, 6000, 0.6, 0.18, 0, 'highpass');
+        break;
+      case 'tape':
+        for (let i = 0; i < 5; i++) this.noise(0.08, 2500 + i * 200, 1.5, 0.12, i * 0.09);
+        break;
+      case 'nut':
+        this.tone(900, 0.05, 'triangle', 0.15);
+        this.noise(0.02, 5000, 4, 0.2, 0.01);
+        break;
+      case 'toggle':
+        this.noise(0.012, 3000, 4, 0.3);
+        break;
     }
   }
 
   /** Sonido continuo del motor. */
-  setEngine(p: { running: boolean; cranking: boolean; rpm: number; rough: number; diesel: boolean }) {
+  setEngine(p: { running: boolean; cranking: boolean; rpm: number; rough: number; diesel: boolean; crankRpm?: number }) {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.noiseBuf) return;
     const active = p.running || p.cranking;
@@ -213,11 +235,12 @@ class AudioEngine {
       return;
     }
     if (p.cranking && !p.running) {
-      const f = 160 + Math.random() * 10;
+      const slow = (p.crankRpm ?? 240) < 150;
+      const f = (slow ? 95 : 160) + Math.random() * 10;
       e.osc1.frequency.setTargetAtTime(f, t, 0.05);
-      e.osc2.frequency.setTargetAtTime(7 + Math.random() * 2, t, 0.05);
-      e.lp.frequency.setTargetAtTime(900, t, 0.05);
-      e.gain.gain.setTargetAtTime(0.09 * (0.6 + 0.4 * Math.sin(t * 40)), t, 0.03);
+      e.osc2.frequency.setTargetAtTime((slow ? 3.2 : 7) + Math.random() * 1.5, t, 0.05);
+      e.lp.frequency.setTargetAtTime(slow ? 600 : 900, t, 0.05);
+      e.gain.gain.setTargetAtTime(0.09 * (0.6 + 0.4 * Math.sin(t * (slow ? 18 : 40))), t, 0.03);
       e.nFilter.frequency.value = 1800;
       e.nGain.gain.setTargetAtTime(0.05, t, 0.05);
       return;

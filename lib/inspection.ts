@@ -1,6 +1,6 @@
 /* Textos de inspección visual / táctil (herramienta Mano). */
 import type { DefectTag, Job, VehiclePart, WaveType } from '@/types/simulator';
-import { isBad } from '@/lib/vehicleModel';
+import { isBad, partBad } from '@/lib/vehicleModel';
 
 export const DEFECT_TEXT: Record<DefectTag, string> = {
   worn: 'material de fricción muy delgado (medir con pie de metro)',
@@ -22,11 +22,17 @@ export const DEFECT_TEXT: Record<DefectTag, string> = {
   dust: 'polvo de freno acumulado (normal)',
   seized: 'pasadores secos y agripados',
   darkFluid: 'líquido oscuro (humedad absorbida)',
+  carbon: 'depósitos de carbonilla negra y seca',
+  oilLeak: 'cuerpo empapado en aceite (retén reventado)',
+  burnt: 'marcas de quemado / olor a recalentado',
+  dirty: 'suciedad aceitosa acumulada',
+  swollen: 'deformado / hinchado',
+  kinked: 'doblado o estrangulado',
 };
 
 export function inspectionText(job: Job, p: VehiclePart): { text: string; alert: boolean } {
   if (p.isNew) return { text: 'Repuesto nuevo, correctamente presentado.', alert: false };
-  if (p.repaired) return { text: 'Reparación realizada: terminales limpios y aislación correcta.', alert: false };
+  if (p.repaired) return { text: p.repairTool === 'tape' ? 'Empalme estañado y aislado con huincha: continuidad restablecida.' : 'Limpieza realizada con limpiacontactos: superficie limpia.', alert: false };
   const c = p.zone;
   const notes: string[] = [];
   let alert = p.defects.some((d) => d !== 'rust' && d !== 'dust');
@@ -62,7 +68,8 @@ export function inspectionText(job: Job, p: VehiclePart): { text: string; alert:
       alert = p.fastener?.state === 'removed';
       break;
     case 'battery':
-      notes.push(p.connector?.connected ? 'bornes apretados y limpios' : 'borne negativo DESCONECTADO');
+      notes.push(p.connector?.connected ? 'borne negativo conectado' : 'borne negativo DESCONECTADO');
+      if (job.engine.batterySoc < 50) notes.push('indicador de carga (ojo mágico) oscuro');
       break;
     case 'primer':
       notes.push(job.engine.fuelPrimed ? 'bombín firme: sistema de baja cebado' : 'bombín blando: hay aire en el sistema de baja');
@@ -73,6 +80,43 @@ export function inspectionText(job: Job, p: VehiclePart): { text: string; alert:
       break;
     case 'ecu':
       notes.push('conectores asegurados, sin humedad');
+      break;
+    case 'oilLevel': {
+      const o = job.engine.oilPct;
+      notes.push(`varilla: nivel ${o < 25 ? 'BAJO EL MÍNIMO' : o > 95 ? 'SOBRE EL MÁXIMO' : 'entre MIN y MAX'} (${Math.round(o)} %)`);
+      alert = o < 25 || o > 95;
+      break;
+    }
+    case 'batteryTerminal':
+      if (!p.defects.length) notes.push('abrazaderas firmes, sin sulfato');
+      break;
+    case 'fuse':
+      notes.push(p.installed ? 'fusible en su zócalo: para verlo bien, retíralo' : partBad(p) ? 'filamento CORTADO (fusible quemado)' : 'filamento entero');
+      alert = !p.installed && partBad(p);
+      break;
+    case 'relay':
+      notes.push(p.installed ? 'relé en la caja: retíralo para medir bobina y contactos' : 'carcasa sin daños visibles; hay que medirlo');
+      break;
+    case 'alternator':
+    case 'starter':
+      notes.push('fijaciones y conexiones firmes; la falla eléctrica se confirma midiendo');
+      break;
+    case 'sparkPlug':
+      if (p.installed && !p.isNew) notes.push('bujía montada: retírala (chicharra, dado 16 mm) para inspeccionar el electrodo');
+      break;
+    case 'maf':
+    case 'throttle':
+      if (!p.defects.length) notes.push('limpio, sin depósitos');
+      break;
+    case 'cylinder':
+      notes.push('no se ve desde afuera: se diagnostica con el compresímetro');
+      alert = false;
+      break;
+    case 'shock':
+      if (!p.defects.length) notes.push('vástago seco, sin fugas');
+      break;
+    case 'radiator':
+      notes.push('nivel de refrigerante OK; electroventilador libre');
       break;
     case 'turbo':
       notes.push('sin juego axial excesivo en el eje; mangueras de intercooler firmes');
@@ -110,6 +154,10 @@ export function scopeObservation(wave: WaveType | undefined, fault: string | nul
       return 'señal errática con picos';
     case 'pwm':
       return 'sin conmutación PWM (bobina abierta)';
+    case 'o2':
+      return 'señal casi plana en ~0,45 V: la sonda no oscila (lenta)';
+    case 'alternator':
+      return 'tensión media ~12,2 V con rizado irregular: el alternador no carga';
     default:
       return 'señal anormal';
   }

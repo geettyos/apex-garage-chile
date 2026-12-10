@@ -35,33 +35,13 @@ export function ToolIcon({ id, size = 22 }: { id: ToolId; size?: number }) {
           <path d="M18.5 21.5l3-3" />
         </svg>
       );
-    case 'wrench8':
-    case 'wrench10':
-    case 'wrench12':
-    case 'wrench14':
-    case 'wrench17':
+    case 'wrench':
       return (
         <svg {...common} {...S}>
           <path d="M4 7.5a3.5 3.5 0 1 0 5-3l-1.5 2.2-1.8-.2-.5-1.7" />
           <path d="M8.5 9.5l7 7" />
           <circle cx="17.5" cy="18.5" r="3" />
           <circle cx="17.5" cy="18.5" r="1.2" />
-        </svg>
-      );
-    case 'breaker':
-      return (
-        <svg {...common} {...S}>
-          <rect x="2" y="16" width="5" height="5" rx="1" />
-          <path d="M4.5 16V13l15-9" />
-          <path d="M18 3l3 2.5" />
-        </svg>
-      );
-    case 'screwdriver':
-      return (
-        <svg {...common} {...S}>
-          <path d="M14 3l7 7-3 3-7-7z" />
-          <path d="M11 9l-7 7 1 3 3 1 7-7" />
-          <path d="M4 20l-1.5 1.5" />
         </svg>
       );
     case 'torque':
@@ -98,6 +78,31 @@ export function ToolIcon({ id, size = 22 }: { id: ToolId; size?: number }) {
         <svg {...common} {...S}>
           <path d="M8 3h6v3l3 3v12H5V9l3-3z" />
           <path d="M8 14h6M8 17h4" />
+        </svg>
+      );
+    case 'oil':
+      return (
+        <svg {...common} {...S}>
+          <path d="M4 9h9l3-3h3v3l-3 2v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+          <path d="M7 6h4v3H7z" />
+          <path d="M9 13c-1 1.4-1.5 2.3-1.5 3a1.5 1.5 0 0 0 3 0c0-.7-.5-1.6-1.5-3z" />
+        </svg>
+      );
+    case 'cleaner':
+      return (
+        <svg {...common} {...S}>
+          <rect x="7" y="9" width="8" height="12" rx="2" />
+          <path d="M9 9V6h4v3" />
+          <path d="M13 6h3l1 1.5" />
+          <path d="M19 4.5l2-1M19.5 7h2.2M19 9.5l2 1" />
+        </svg>
+      );
+    case 'tape':
+      return (
+        <svg {...common} {...S}>
+          <circle cx="10" cy="12" r="7" />
+          <circle cx="10" cy="12" r="2.8" />
+          <path d="M17 12h5v4h-5" />
         </svg>
       );
     case 'scanner':

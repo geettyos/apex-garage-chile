@@ -28,11 +28,17 @@ export function wavePeriod(w: WaveType, rpm: number): number {
       return 1 / 200;
     case 'railSensor':
       return 0.1;
+    case 'o2':
+      return 1.2;
+    case 'alternator':
+      return rev / 3 / 6;
   }
 }
 
 export function sampleWave(w: WaveType, t: number, c: WaveCtx): number {
   const rpm = Math.max(c.rpm, 0);
+  if (w === 'o2' && rpm < 20) return 0.45 + noise(0.005);
+  if (w === 'alternator' && rpm < 20) return 12.5 + noise(0.01);
   if (rpm < 20 && w !== 'pwm') return w === 'cmpHall' || w === 'ckpHall' ? 5 : w === 'injectorGas' || w === 'ignitionPrimary' ? 12.4 : noise(0.02);
   const f = c.fault;
   const revs = (t * rpm) / 60;
@@ -98,6 +104,17 @@ export function sampleWave(w: WaveType, t: number, c: WaveCtx): number {
       if (f) return base + (hash(Math.floor(t * 60)) < 0.25 ? noise(2) : 0) + noise(0.15);
       return base + 0.03 * Math.sin(2 * Math.PI * t * (rpm / 60) * 1.5) + noise(0.008);
     }
+    case 'o2': {
+      if (f) return 0.45 + 0.02 * Math.sin(t * 3) + noise(0.008);
+      const ph = frac(t / 1.2);
+      const v = ph < 0.5 ? 0.15 + 0.7 * Math.min(1, ph * 6) : 0.85 - 0.7 * Math.min(1, (ph - 0.5) * 6);
+      return v + noise(0.015);
+    }
+    case 'alternator': {
+      const ripple = Math.abs(Math.sin(2 * Math.PI * revs * 3 * 6));
+      if (f) return 12.2 + 0.25 * ripple * (hash(Math.floor(revs * 18)) < 0.4 ? 2.4 : 0.4) + noise(0.02);
+      return 14.05 + 0.18 * ripple + noise(0.01);
+    }
     case 'pwm': {
       if (f) return 13.8 + noise(0.05);
       if (rpm < 20) return 13.8;
@@ -115,4 +132,6 @@ export const WAVE_DEFAULTS: Record<WaveType, { vdiv: number; msdiv: number }> = 
   ignitionPrimary: { vdiv: 100, msdiv: 1 },
   railSensor: { vdiv: 1, msdiv: 20 },
   pwm: { vdiv: 5, msdiv: 2 },
+  o2: { vdiv: 0.2, msdiv: 200 },
+  alternator: { vdiv: 0.5, msdiv: 1 },
 };

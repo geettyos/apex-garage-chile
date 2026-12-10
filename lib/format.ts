@@ -10,18 +10,38 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-/** Reemplaza {S} {O} {N} {M} en textos/ids. */
-export function resolvePh(text: string, ph: { S: string; O: string; N: number; M: number }) {
-  return text.replace(/\{S\}/g, ph.S).replace(/\{O\}/g, ph.O).replace(/\{N\}/g, String(ph.N)).replace(/\{M\}/g, String(ph.M));
+export interface CasePh {
+  /** Lado afectado L/R */
+  S: 'L' | 'R';
+  /** Lado opuesto */
+  O: 'L' | 'R';
+  /** Eje F/R */
+  A: 'F' | 'R';
+  /** Cilindro principal y secundario */
+  N: number;
+  M: number;
+}
+
+/** Reemplaza {S} {O} {A} {N} {M} en identificadores de piezas. */
+export function resolveId(text: string, ph: CasePh) {
+  return text.replace(/\{S\}/g, ph.S).replace(/\{O\}/g, ph.O).replace(/\{A\}/g, ph.A).replace(/\{N\}/g, String(ph.N)).replace(/\{M\}/g, String(ph.M));
+}
+
+/** Versión legible: {LADO} izquierdo/derecho · {LADO_O} · {EJE} delantero/trasero · {N} {M}. */
+export function resolveText(text: string, ph: CasePh) {
+  const lado = (s: string) => (s === 'L' ? 'izquierdo' : 'derecho');
+  const ladoA = (s: string) => (s === 'L' ? 'izquierda' : 'derecha');
+  return text
+    .replace(/\{LADO\}/g, lado(ph.S))
+    .replace(/\{LADA\}/g, ladoA(ph.S))
+    .replace(/\{LADO_O\}/g, lado(ph.O))
+    .replace(/\{EJE\}/g, ph.A === 'F' ? 'delantero' : 'trasero')
+    .replace(/\{EJEA\}/g, ph.A === 'F' ? 'delantera' : 'trasera')
+    .replace(/\{N\}/g, String(ph.N))
+    .replace(/\{M\}/g, String(ph.M));
 }
 
 export const sideName = (s: string) => (s === 'L' ? 'izquierdo' : 'derecho');
-
-/** Versión legible para textos: {S} → (izq.) / (der.). */
-export function resolveText(text: string, ph: { S: string; O: string; N: number; M: number }) {
-  const side = (s: string) => (s === 'L' ? '(izq.)' : '(der.)');
-  return text.replace(/\{S\}/g, side(ph.S)).replace(/\{O\}/g, side(ph.O)).replace(/\{N\}/g, String(ph.N)).replace(/\{M\}/g, String(ph.M));
-}
 
 export function formatOhm(v: number) {
   if (v >= 1000) return `${(v / 1000).toFixed(2)} kΩ`;

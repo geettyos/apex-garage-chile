@@ -27,9 +27,8 @@ import type {
   VehiclePart,
 } from '@/types/simulator';
 import { CORNERS, CORNER_SHORT } from '@/types/simulator';
-import { ARCHS, CATALOG_MAP, TOOL_MAP, wrenchFor } from '@/data/vehicles';
-import { SCENARIO_MAP } from '@/data/scenarios';
-import { createJob } from '@/lib/jobFactory';
+import { ARCHS, CATALOG_MAP, TOOL_MAP } from '@/data/vehicles';
+import { createJob, type CaseOptions } from '@/lib/caseFactory';
 import { evaluateJob } from '@/lib/evaluation';
 import { audio, type Sfx } from '@/lib/audio';
 import { clamp, clp, uid } from '@/lib/format';
@@ -41,6 +40,8 @@ import {
   ckpOk,
   compressionValue,
   cylinderFaults,
+  ecuPowered,
+  fuelSupplyOk,
   engineProfile,
   glowBadCylinders,
   isBad,
@@ -60,6 +61,7 @@ export interface Probe {
 }
 
 export type ModalId = 'manual' | 'store' | 'report' | 'newJob' | null;
+export type PanelId = 'multimeter' | 'scope' | 'scanner' | 'gauge';
 export type HandAction = 'remove' | 'installOriginal' | 'installNew' | 'toggleConnector' | 'repair' | 'prime';
 export type ActuatorTest = 'inj1' | 'inj2' | 'inj3' | 'inj4' | 'scv' | 'glow' | 'fan' | 'fuelPump';
 
@@ -83,6 +85,8 @@ export interface WorkshopState {
   job: Job | null;
   station: StationId;
   selectedTool: ToolId;
+  toolSize: number;
+  panels: Record<PanelId, boolean>;
   torqueSetting: number;
   meterMode: MeterMode;
   selectedCorner: Corner;
@@ -99,7 +103,10 @@ export interface WorkshopState {
   lastMeasure: MeasureReadout | null;
 
   // acciones
-  newJob: (scenarioId?: string, variantId?: string) => void;
+  newJob: (opts?: CaseOptions) => void;
+  setToolSize: (mm: number) => void;
+  togglePanel: (p: PanelId, open?: boolean) => void;
+  toggleHandbrake: () => void;
   abandonJob: () => void;
   resetGame: () => void;
   setStation: (s: StationId) => void;
@@ -159,7 +166,31 @@ const markWork = (job: Job) => {
 };
 
 /** Piezas que no se ven sin desmontar lo exterior. */
-const HIDDEN_KINDS: PartKind[] = ['pads', 'disc', 'bracket', 'shoes', 'wheelCylinder', 'sparkPlug', 'drum'];
+const HIDDEN_KINDS: PartKind[] = ['pads', 'disc', 'bracket', 'shoes', 'wheelCylinder', 'drum'];
+
+/** Piezas relacionadas con cada DTC (evidencia de escáner). */
+function dtcParts(code: string): string[] {
+  const n = code.slice(-1);
+  if (/^P030[1-4]$/.test(code)) return [`ENG.coil${n}`, `ENG.inj${n}`, `ENG.plug${n}`, `ENG.cyl${n}`, 'ENG.coilpack'];
+  if (/^P020[1-4]$/.test(code)) return [`ENG.inj${n}`];
+  if (/^P035[1-4]$/.test(code)) return [`ENG.coil${n}`, 'ENG.coilpack'];
+  if (/^P067[1-4]$/.test(code)) return [`ENG.glow${n}`];
+  const map: Record<string, string[]> = {
+    P0335: ['ENG.ckp', 'ENG.ckpConn', 'ENG.ckpHarness'],
+    P0340: ['ENG.cmp'],
+    P0101: ['ENG.maf'],
+    P0171: ['ENG.maf', 'ENG.fuelPump'],
+    P0133: ['ENG.o2'],
+    P0506: ['ENG.throttle'],
+    P0562: ['ENG.alternator'],
+    P0627: ['ENG.fusePump', 'ENG.relayPump'],
+    P0087: ['ENG.fuelFilter', 'ENG.scv'],
+    P0251: ['ENG.scv'],
+    P0191: ['ENG.rps'],
+    P0300: ['ENG.plug1', 'ENG.plug2', 'ENG.plug3', 'ENG.plug4'],
+  };
+  return map[code] ?? [];
+}
 
 function accessError(job: Job, p: VehiclePart): string | null {
   if (p.zone === 'ENGINE') {
@@ -197,8 +228,10 @@ const INITIAL = {
   history: [] as JobRecord[],
   soundOn: true,
   job: null as Job | null,
-  station: 'reception' as StationId,
+  station: 'lift' as StationId,
   selectedTool: 'hand' as ToolId,
+  toolSize: 19,
+  panels: { multimeter: false, scope: false, scanner: false, gauge: false } as Record<PanelId, boolean>,
   torqueSetting: 100,
   meterMode: 'VDC' as MeterMode,
   selectedCorner: 'FL' as Corner,
@@ -268,8 +301,9 @@ export const useWorkshopStore = create<WorkshopState>()(
         addEvidence(p, 'visual');
         if (p.kind === 'wheel') {
           const c = p.zone;
-          for (const k of ['balljoint', 'tierod', 'cv', 'boot', 'caliper', 'wcyl']) addEvidence(job.parts[`${c}.${k}`], 'visual');
+          for (const k of ['balljoint', 'tierod', 'axial', 'cv', 'boot', 'caliper', 'wcyl']) addEvidence(job.parts[`${c}.${k}`], 'visual');
         }
+        if (p.kind === 'disc' && p.faultMode === 'warped') addEvidence(p, 'visual');
         const { text, alert } = inspectionText(job, p);
         pushLog(s, alert ? 'warn' : 'data', `👁 ${p.label}: ${text}`);
         if (alert) addFinding(job, 'inspeccion', `${p.label}: ${text}`, false);
@@ -360,9 +394,12 @@ export const useWorkshopStore = create<WorkshopState>()(
         const td = TOOL_MAP[tool];
         // Despiche
         if (p.kind === 'bleeder' && p.bleeder) {
-          const need = wrenchFor(p.bleeder.sizeMm);
-          if (tool !== need) {
-            warn(s, fx, td.sizeMm ? `No calza: el despiche es de ${p.bleeder.sizeMm} mm (tienes ${td.sizeMm} mm).` : `El despiche se abre con llave punta corona ${p.bleeder.sizeMm} mm.`);
+          if (tool !== 'wrench') {
+            warn(s, fx, `El despiche se abre con llave punta corona ${p.bleeder.sizeMm} mm.`);
+            return;
+          }
+          if (s.toolSize !== p.bleeder.sizeMm) {
+            warn(s, fx, `No calza: el despiche es de ${p.bleeder.sizeMm} mm (tienes la de ${s.toolSize} mm).`);
             return;
           }
           p.bleeder.open = !p.bleeder.open;
@@ -375,9 +412,9 @@ export const useWorkshopStore = create<WorkshopState>()(
           return;
         }
         // Borne de batería
-        if (p.kind === 'battery' && p.connector) {
-          if (tool !== 'wrench10') {
-            warn(s, fx, 'El borne negativo se suelta con llave punta corona 10 mm.');
+        if (p.kind === 'battery' && p.connector && p.installed && (p.fastener?.state !== 'removed' || p.connector.connected) && tool === 'wrench') {
+          if (s.toolSize !== 10) {
+            warn(s, fx, `No calza: la abrazadera del borne es de 10 mm (tienes la de ${s.toolSize} mm).`);
             return;
           }
           p.connector.connected = !p.connector.connected;
@@ -397,15 +434,18 @@ export const useWorkshopStore = create<WorkshopState>()(
           return;
         }
         if (!f.tools.includes(tool)) {
-          if (td.sizeMm && f.sizeMm && td.sizeMm !== f.sizeMm) warn(s, fx, `No calza: ${f.label} es de ${f.sizeMm} mm (tienes ${td.sizeMm} mm).`);
-          else warn(s, fx, `${td.short} no sirve para ${f.label.toLowerCase()}. Usa: ${f.tools.map((t) => TOOL_MAP[t].short).join(' / ')}.`);
+          warn(s, fx, `${td.short} no sirve para ${f.label.toLowerCase()}. Usa: ${f.tools.map((t) => TOOL_MAP[t].short).join(' / ')}.`);
+          return;
+        }
+        if (td.sized && f.sizeMm && s.toolSize !== f.sizeMm) {
+          warn(s, fx, `No calza: ${f.label.toLowerCase()} pide ${f.sizeMm} mm y tienes ${tool === 'ratchet' ? 'el dado' : 'la llave'} de ${s.toolSize} mm.`);
           return;
         }
         if (!p.installed) {
           warn(s, fx, `${p.label} está desmontada: móntala primero (Mano → Montar).`);
           return;
         }
-        const sound: Sfx = tool === 'impact' ? 'impact' : tool === 'screwdriver' ? 'click' : 'ratchet';
+        const sound: Sfx = tool === 'impact' ? 'impact' : 'ratchet';
         if (f.state === 'removed') {
           f.state = 'snug';
           f.torqued = false;
@@ -422,7 +462,6 @@ export const useWorkshopStore = create<WorkshopState>()(
           warn(s, fx, `No hay acceso a ${f.label.toLowerCase()}: primero desmonta ${blockers.map((b) => job.parts[b].label).join(', ')}.`);
           return;
         }
-        if (tool === 'breaker' && p.kind === 'wheel') pushLog(s, 'info', 'Soltando tuercas con barrote… (más lento que la llave de impacto)');
         f.state = 'removed';
         f.torqued = false;
         f.overTorqued = false;
@@ -432,15 +471,44 @@ export const useWorkshopStore = create<WorkshopState>()(
         if (p.kind === 'brakeLine') openHydraulic(s, job, p.zone as Corner);
       }
 
+      function doRepair(s: WorkshopState, job: Job, p: VehiclePart, tool: 'cleaner' | 'tape', fx: Sfx[]) {
+        if (p.repairTool !== tool) {
+          warn(s, fx, tool === 'cleaner' ? `El limpiacontactos no sirve sobre ${p.label.toLowerCase()}. Úsalo en bornes, enchufes, MAF o cuerpo de aceleración.` : `La huincha aisladora se usa para reparar cables cortados del ramal, no sobre ${p.label.toLowerCase()}.`);
+          return;
+        }
+        if (p.repaired) return warn(s, fx, `${p.label}: ya fue ${tool === 'cleaner' ? 'limpiado' : 'reparado'}.`);
+        if (p.repairNeedsUnplugged && job.parts[p.repairNeedsUnplugged]?.connector?.connected)
+          return warn(s, fx, `Desconecta el ${job.parts[p.repairNeedsUnplugged].connector!.label.toLowerCase()} antes de ${tool === 'cleaner' ? 'limpiar' : 'reparar'}.`);
+        if (p.repairNeedsBatteryOff && batteryOn(job)) return warn(s, fx, 'Desconecta el borne negativo de la batería (punta corona 10 mm) antes de trabajar aquí.');
+        const sku = tool === 'cleaner' ? 'INS-CLEANER' : 'INS-TAPE';
+        const price = CATALOG_MAP[sku]?.price ?? 0;
+        s.balance -= price;
+        job.partsCost += price;
+        job.consumablesUsed[sku] = (job.consumablesUsed[sku] ?? 0) + 1;
+        p.repaired = true;
+        p.defects = [];
+        if (p.kind === 'harness' || p.kind === 'connector') addEvidence(p, 'visual');
+        addFinding(job, 'reparacion', `${p.label}: ${p.repairLabel}`, true);
+        pushLog(s, 'ok', `${tool === 'cleaner' ? '🧴' : '🩹'} ${p.label}: ${p.repairLabel}. Insumo cargado a la OT (${clp(price)}).`);
+        fx.push(tool === 'cleaner' ? 'spray' : 'tape');
+        markWork(job);
+      }
+
       return {
         ...INITIAL,
 
-        newJob: (scenarioId, variantId) =>
+        newJob: (opts) =>
           act((s, fx) => {
-            const job = createJob(scenarioId, variantId);
-            const sc = SCENARIO_MAP[job.scenarioId];
+            const prev = s.job;
+            if (prev && (prev.findings.length > 0 || prev.partsCost > 0 || prev.lastWorkAt > prev.startedAt)) {
+              s.reputation = clamp(Math.round((s.reputation - 0.1) * 100) / 100, 0, 5);
+              pushLog(s, 'warn', `El cliente anterior (${prev.vehicle.plate}) retiró su vehículo sin terminar (−0,1 reputación).`);
+            }
+            const job = createJob(opts);
             s.job = job;
-            s.station = 'reception';
+            s.station = job.case.focus === 'engine' ? 'engine' : 'lift';
+            s.panels = { multimeter: false, scope: false, scanner: false, gauge: false };
+            s.selectedTool = 'hand';
             s.modal = null;
             s.selectedPartId = null;
             s.selectedCorner = 'FL';
@@ -451,9 +519,29 @@ export const useWorkshopStore = create<WorkshopState>()(
             s.lastMeasure = null;
             s.log = [];
             s.torqueSetting = ARCHS[job.archId].spec.lugTorque;
-            pushLog(s, 'info', `Ingreso ${sc.code}: ${job.vehicle.model} ${job.vehicle.year} · patente ${job.vehicle.plate} · ${job.vehicle.km.toLocaleString('es-CL')} km.`);
+            pushLog(s, 'info', `Ingreso ${job.case.code}: ${job.vehicle.model} ${job.vehicle.year} · patente ${job.vehicle.plate} · ${job.vehicle.km.toLocaleString('es-CL')} km.`);
             pushLog(s, 'data', `Cliente ${job.client.name}: "${job.story}"`);
             fx.push('ok');
+            audio.setEngine({ running: false, cranking: false, rpm: 0, rough: 0, diesel: false });
+          }),
+
+        setToolSize: (mm) =>
+          act((s, fx) => {
+            s.toolSize = mm;
+            fx.push('toggle');
+          }),
+
+        togglePanel: (p, open) =>
+          set((s) => {
+            s.panels[p] = open ?? !s.panels[p];
+          }),
+
+        toggleHandbrake: () =>
+          act((s, fx) => {
+            if (!s.job) return;
+            s.job.handbrake = !s.job.handbrake;
+            fx.push('ratchet');
+            pushLog(s, 'info', s.job.handbrake ? 'Freno de mano aplicado.' : 'Freno de mano liberado.');
           }),
 
         abandonJob: () =>
@@ -485,6 +573,9 @@ export const useWorkshopStore = create<WorkshopState>()(
           act((s, fx) => {
             s.selectedTool = t;
             s.probeMenu = null;
+            if (t === 'multimeter' || t === 'scope' || t === 'scanner') s.panels[t] = true;
+            if (t === 'compression' || t === 'fuelGauge') s.panels.gauge = true;
+            if (t === 'impact') s.toolSize = s.job ? ARCHS[s.job.archId].spec.lugSize : 19;
             if (t === 'multimeter' && s.meterProbe) {
               const tp = s.job?.parts[s.meterProbe.partId]?.testPoints?.find((x) => x.id === s.meterProbe!.tpId);
               if (tp && tp.mode !== 'SCOPE') s.meterMode = tp.mode;
@@ -543,7 +634,8 @@ export const useWorkshopStore = create<WorkshopState>()(
             s.selectedPartId = partId;
             const tool = s.selectedTool;
             if (tool === 'scanner') {
-              pushLog(s, 'info', 'El escáner se opera desde el panel de instrumentos (conector OBD2 bajo el tablero).');
+              s.panels.scanner = true;
+              pushLog(s, 'info', 'El escáner va conectado al OBD2 bajo el tablero: úsalo desde su ventana.');
               return;
             }
             const err = accessError(job, p);
@@ -593,6 +685,24 @@ export const useWorkshopStore = create<WorkshopState>()(
                 else pushLog(s, 'ok', `+${ml} ml DOT 4 → nivel ${Math.round(b.reservoirPct)} % ${b.reservoirPct < b.minPct ? '(aún bajo el MIN)' : '(entre MIN y MAX)'}.`);
                 return;
               }
+              case 'cleaner':
+              case 'tape':
+                doRepair(s, job, p, tool, fx);
+                return;
+              case 'oil': {
+                if (p.kind !== 'oilLevel') return warn(s, fx, 'El aceite se vierte por la tapa de llenado del motor (varilla y tapa de aceite).');
+                const stock = job.inventory['INS-OIL'] ?? 0;
+                if (stock < 0.5) return warn(s, fx, 'Sin aceite en bodega: pide un litro en la Casa de Repuestos.');
+                job.inventory['INS-OIL'] = Math.round((stock - 0.5) * 10) / 10;
+                job.consumablesUsed['INS-OIL'] = (job.consumablesUsed['INS-OIL'] ?? 0) + 0.5;
+                job.engine.oilPct = Math.min(120, job.engine.oilPct + 32);
+                fx.push('pour');
+                markWork(job);
+                const o = job.engine.oilPct;
+                if (o > 96) warn(s, fx, `Nivel de aceite SOBRE el MAX (${Math.round(o)} %): exceso de aceite.`);
+                else pushLog(s, 'ok', `+0,5 L de aceite ${ARCHS[job.archId].spec.oilSpec} → varilla ${o < 25 ? 'aún bajo el MIN' : 'entre MIN y MAX'} (${Math.round(o)} %).`);
+                return;
+              }
               case 'multimeter':
               case 'scope': {
                 const tps = (p.testPoints ?? []).filter((tp) => (tool === 'scope' ? tp.mode === 'SCOPE' : tp.mode !== 'SCOPE'));
@@ -631,7 +741,8 @@ export const useWorkshopStore = create<WorkshopState>()(
                   return;
                 }
                 job.fuelGauge = job.fuelGauge ? null : diesel ? 'lowside' : 'rail';
-                if (job.fuelGauge) addEvidence(p, 'pressure');
+                if (job.fuelGauge) for (const id of [p.id, 'ENG.fuelPump', 'ENG.fusePump', 'ENG.relayPump']) addEvidence(job.parts[id], 'pressure');
+                s.panels.gauge = true;
                 pushLog(s, 'info', job.fuelGauge ? `Manómetro conectado en ${p.label.toLowerCase()}.` : 'Manómetro desconectado.');
                 fx.push('connector');
                 return;
@@ -680,6 +791,10 @@ export const useWorkshopStore = create<WorkshopState>()(
                   p.hanging = lineConnected;
                   pushLog(s, 'info', lineConnected ? 'Cáliper colgado con alambre: nunca dejarlo colgando del flexible.' : 'Cáliper retirado al banco de trabajo.');
                 } else pushLog(s, 'info', `${p.label} desmontada${p.kind === 'wheel' ? ' y apoyada en el piso' : ''}.`);
+                if (p.kind === 'battery') {
+                  job.engine.running = false;
+                  job.key = 'OFF';
+                }
                 if (p.kind === 'fuelFilter') {
                   job.engine.fuelPrimed = false;
                   job.engine.primePumps = 0;
@@ -708,6 +823,7 @@ export const useWorkshopStore = create<WorkshopState>()(
                   p.defects = [];
                   p.health = 100;
                   p.measuredValue = undefined;
+                  if (p.kind === 'battery') job.engine.batterySoc = 100;
                   addFinding(job, 'reparacion', `Repuesto nuevo instalado: ${p.label}`, true);
                 }
                 p.installed = true;
@@ -724,23 +840,8 @@ export const useWorkshopStore = create<WorkshopState>()(
                 return;
               }
               case 'repair': {
-                if (!p.repairKit) return;
-                if (p.repaired) return warn(s, fx, 'Ya fue reparado.');
-                if (p.repairNeedsUnplugged && job.parts[p.repairNeedsUnplugged]?.connector?.connected)
-                  return warn(s, fx, `Desconecta el ${job.parts[p.repairNeedsUnplugged].connector!.label.toLowerCase()} antes de reparar.`);
-                if (p.repairNeedsBatteryOff && batteryOn(job))
-                  return warn(s, fx, 'Desconecta el borne negativo de la batería (llave 10 mm) antes de reparar el ramal.');
-                const stock = job.inventory[p.repairKit] ?? 0;
-                if (stock < 1) return warn(s, fx, `Necesitas "${CATALOG_MAP[p.repairKit]?.name}": pídelo en la Casa de Repuestos.`);
-                job.inventory[p.repairKit] = stock - 1;
-                job.consumablesUsed[p.repairKit] = (job.consumablesUsed[p.repairKit] ?? 0) + 1;
-                p.repaired = true;
-                p.defects = [];
-                if (!p.faulty) job.penalties.push({ id: uid(), text: `Reparación innecesaria: ${p.label}`, points: -3 });
-                addFinding(job, 'reparacion', `${p.label}: ${p.repairLabel}`, true);
-                pushLog(s, 'ok', `🔧 ${p.label}: ${p.repairLabel}.`);
-                fx.push('ratchet');
-                markWork(job);
+                if (!p.repairTool) return;
+                doRepair(s, job, p, p.repairTool, fx);
                 return;
               }
               case 'prime': {
@@ -805,9 +906,19 @@ export const useWorkshopStore = create<WorkshopState>()(
             if (!batteryOn(job)) return warn(s, fx, 'No hay energía: la batería está desconectada.');
             if (job.engine.running) return warn(s, fx, 'El motor ya está en marcha: no accionar el motor de partida.');
             job.key = 'START';
-            job.engine.cranking = true;
+            job.engine.crankAttempts += 1;
             job.engine.crankMs = 0;
             job.engine.noStartLogged = false;
+            const prof = engineProfile(job);
+            if (!prof.canCrank) {
+              job.engine.cranking = false;
+              if (prof.clickOnly) fx.push('starterClick');
+              pushLog(s, 'warn', prof.reason ?? 'El motor no gira.');
+              job.engine.noStartLogged = true;
+              return;
+            }
+            job.engine.cranking = true;
+            if (prof.crankRpm < 150) pushLog(s, 'warn', 'El motor de partida gira lento, con esfuerzo (tensión baja).');
           }),
 
         releaseKey: () =>
@@ -831,6 +942,7 @@ export const useWorkshopStore = create<WorkshopState>()(
             if (job.lift === 2) return warn(s, fx, 'No alcanzas el pedal: baja el elevador a media altura.');
             const b = job.brake;
             b.pumps += 1;
+            b.lastPumpAt = now();
             fx.push('pedal');
             const open = CORNERS.filter((c) => job.parts[`${c}.bleeder`]?.bleeder?.open);
             const lineOpen = CORNERS.filter((c) => job.parts[`${c}.line`]?.fastener?.state === 'removed');
@@ -910,7 +1022,13 @@ export const useWorkshopStore = create<WorkshopState>()(
             const job = s.job;
             if (!job) return;
             if (!keyPowered(job) && !job.engine.running) return warn(s, fx, 'Sin comunicación: pon el contacto en ON (cabina).');
+            if (!ecuPowered(job)) {
+              addFinding(job, 'dtc', 'Escáner: sin comunicación con la ECU (contacto en ON)', false);
+              addEvidence(job.parts['ENG.fuseMain'], 'scan');
+              return warn(s, fx, 'Escáner: "NO HAY COMUNICACIÓN CON LA ECU". El tablero enciende, pero la ECU no responde: revisa su alimentación.');
+            }
             job.dtcRead = true;
+            for (const c of job.dtcStored) for (const id of dtcParts(c)) addEvidence(job.parts[id], 'scan');
             fx.push('scan');
             if (!job.dtcStored.length) {
               pushLog(s, 'ok', 'Escáner: sin códigos de falla almacenados.');
@@ -926,6 +1044,7 @@ export const useWorkshopStore = create<WorkshopState>()(
             const job = s.job;
             if (!job) return;
             if (!keyPowered(job) && !job.engine.running) return warn(s, fx, 'Sin comunicación: pon el contacto en ON.');
+            if (!ecuPowered(job)) return warn(s, fx, 'Sin comunicación con la ECU.');
             job.dtcStored = [];
             job.dtcClearedAt = now();
             job.engine.misfireCounts = [0, 0, 0, 0];
@@ -938,6 +1057,7 @@ export const useWorkshopStore = create<WorkshopState>()(
             const job = s.job;
             if (!job) return;
             if (!keyPowered(job) && !job.engine.running) return warn(s, fx, 'Sin comunicación: pon el contacto en ON.');
+            if (!ecuPowered(job)) return warn(s, fx, 'Sin comunicación con la ECU.');
             fx.push('scan');
             if (t.startsWith('inj')) {
               const n = Number(t.slice(3));
@@ -949,7 +1069,7 @@ export const useWorkshopStore = create<WorkshopState>()(
               const txt = `Balance de cilindros — corte inyector ${n}: caída de ${drop} rpm ${dead ? '(el cilindro NO aporta)' : '(aporte normal)'}`;
               pushLog(s, dead ? 'warn' : 'data', txt);
               addFinding(job, 'prueba', txt, !dead);
-              for (const k of [`ENG.coil${n}`, `ENG.inj${n}`, `ENG.plug${n}`, `ENG.glow${n}`]) addEvidence(job.parts[k], 'scan');
+              for (const k of [`ENG.coil${n}`, `ENG.inj${n}`, `ENG.plug${n}`, `ENG.glow${n}`, 'ENG.coilpack']) addEvidence(job.parts[k], 'scan');
               return;
             }
             if (t === 'scv') {
@@ -978,8 +1098,14 @@ export const useWorkshopStore = create<WorkshopState>()(
               return;
             }
             if (t === 'fuelPump') {
-              fx.push('relay');
-              pushLog(s, 'data', 'Bomba de combustible activada 5 s: se escucha el zumbido en el estanque.');
+              if (ARCHS[job.archId].fuel === 'diesel') return;
+              const ok = fuelSupplyOk(job);
+              if (ok) fx.push('relay');
+              const weak = isBad(job, 'ENG.fuelPump');
+              const txt = ok ? `Test bomba de combustible: se escucha el zumbido en el estanque${weak ? ', más débil de lo normal' : ''}.` : 'Test bomba de combustible: NO se escucha la bomba ni el clic del relé.';
+              pushLog(s, ok && !weak ? 'data' : 'warn', txt);
+              addFinding(job, 'prueba', txt, ok && !weak);
+              for (const id of ['ENG.fusePump', 'ENG.relayPump', 'ENG.fuelPump']) addEvidence(job.parts[id], 'scan');
             }
           }),
 
@@ -1069,7 +1195,7 @@ export const useWorkshopStore = create<WorkshopState>()(
             job.roadTests.unshift(rt.result);
             job.lastRoadTestAt = now();
             mergeDtcs(job, activeDtcs(job, 'run'));
-            for (const c of ['FL', 'FR'] as Corner[]) if (isBad(job, `${c}.cv`)) addEvidence(job.parts[`${c}.cv`], 'roadtest');
+            for (const c of CORNERS) for (const k of ['cv', 'shock', 'line']) if (isBad(job, `${c}.${k}`)) addEvidence(job.parts[`${c}.${k}`], 'roadtest');
             if (rt.result.findings.length) for (const f of rt.result.findings) addFinding(job, 'prueba', `Prueba de ruta: ${f}`, false);
             else addFinding(job, 'prueba', 'Prueba de ruta: vehículo sin anomalías', true);
             pushLog(s, rt.result.ok ? 'ok' : 'warn', rt.result.ok ? 'Prueba de ruta OK: sin ruidos, vibraciones ni testigos.' : `Prueba de ruta con observaciones (${rt.result.findings.length}).`);
@@ -1088,24 +1214,22 @@ export const useWorkshopStore = create<WorkshopState>()(
             if (!job) return;
             if (s.roadTest?.active) return;
             if (job.lift !== 0) return warn(s, fx, 'Baja el vehículo del elevador antes de entregarlo.');
-            const sc = SCENARIO_MAP[job.scenarioId];
-            const variant = sc.variants.find((v) => v.id === job.variantId)!;
-            const report = evaluateJob(job, sc, variant, s.reputation);
+            const report = evaluateJob(job, s.reputation);
             s.balance += report.paid + report.refund;
             s.reputation = report.reputationAfter;
             s.jobsCompleted += 1;
-            s.history.unshift({ id: job.id, scenarioId: sc.id, title: sc.title, plate: job.vehicle.plate, score: report.score, grade: report.grade, profit: report.profit, at: now() });
+            s.history.unshift({ id: job.id, title: job.case.title, plate: job.vehicle.plate, score: report.score, grade: report.grade, profit: report.profit, at: now() });
             if (s.history.length > 40) s.history.length = 40;
             s.lastReport = report;
             s.job = null;
             s.modal = 'report';
-            s.station = 'reception';
+            s.panels = { multimeter: false, scope: false, scanner: false, gauge: false };
             s.meterProbe = null;
             s.scopeProbes = { A: null, B: null };
             s.probeMenu = null;
             s.roadTest = null;
             s.selectedPartId = null;
-            pushLog(s, report.grade === 'D' ? 'crit' : 'ok', `Vehículo entregado — nota ${report.score}/100 (${report.grade}). Cobro ${clp(report.paid)}.`);
+            pushLog(s, report.passed ? 'ok' : 'crit', `Vehículo entregado: nota ${report.grade.toFixed(1).replace('.', ',')} (${report.score} %). Cobro ${clp(report.paid)}.`);
             fx.push('cash');
             audio.setEngine({ running: false, cranking: false, rpm: 0, rough: 0, diesel: false });
           }),
@@ -1133,17 +1257,18 @@ export const useWorkshopStore = create<WorkshopState>()(
             const A = ARCHS[job.archId];
             const prof = engineProfile(job);
             // Arranque
-            if (job.key === 'START' && batteryOn(job) && !e.running) {
+            if (job.key === 'START' && batteryOn(job) && !e.running && prof.canCrank) {
               e.cranking = true;
               const prev = e.crankMs;
               e.crankMs += dt;
-              e.rpm += ((A.fuel === 'diesel' ? 190 : 240) + Math.random() * 25 - e.rpm) * 0.45;
+              e.rpm += (prof.crankRpm + Math.random() * 25 - e.rpm) * 0.45;
               const cyl = job.compression.cyl;
               if (cyl != null) {
                 if (prev < 1500 && e.crankMs >= 1500) {
                   const v = compressionValue(job, cyl);
                   job.compression.readings[cyl] = v;
                   const ok = v >= A.spec.compMin;
+                  addEvidence(job.parts[`ENG.cyl${cyl}`], 'compression');
                   const txt = `Compresión cilindro ${cyl}: ${v} ${A.spec.compUnit} (nominal ${A.spec.compNominal} / mín. ${A.spec.compMin})`;
                   pushLog(s, ok ? 'data' : 'warn', `🧭 ${txt}`);
                   addFinding(job, 'medicion', txt, ok);
@@ -1174,6 +1299,8 @@ export const useWorkshopStore = create<WorkshopState>()(
               } else {
                 e.runMs += dt;
                 e.coolantC = Math.min(91, e.coolantC + (dt / 1000) * 1.5);
+                if (isBad(job, 'ENG.alternator')) e.batterySoc = Math.max(20, e.batterySoc - (dt / 1000) * 0.12);
+                else if (!isBad(job, 'ENG.battery')) e.batterySoc = Math.min(100, e.batterySoc + (dt / 1000) * 0.08);
                 const maxRpm = prof.limp ? 2500 : A.spec.redline - 300;
                 let target = prof.idleRpm + e.throttle * (maxRpm - prof.idleRpm);
                 if (e.cutCylinder && t < e.cutUntil) target -= prof.misfire.includes(e.cutCylinder) ? 5 : 120;
@@ -1223,7 +1350,7 @@ export const useWorkshopStore = create<WorkshopState>()(
                 addFinding(job, 'electrico', txt, !r.fault);
               }
             }
-            eng = { running: e.running, cranking: e.cranking, rpm: e.rpm, rough: prof.rough, diesel: A.fuel === 'diesel' };
+            eng = { running: e.running, cranking: e.cranking, rpm: e.rpm, rough: prof.rough, diesel: A.fuel === 'diesel', crankRpm: prof.crankRpm };
           });
           fx.forEach((f) => audio.play(f));
           if (eng) audio.setEngine(eng);
@@ -1231,8 +1358,8 @@ export const useWorkshopStore = create<WorkshopState>()(
       };
     }),
     {
-      name: 'apex-garage-chile-v1',
-      version: 1,
+      name: 'apex-garage-chile-v2',
+      version: 2,
       storage: createJSONStorage(() => debouncedStorage),
       partialize: (s) => ({
         shopName: s.shopName,
@@ -1244,6 +1371,7 @@ export const useWorkshopStore = create<WorkshopState>()(
         job: s.job,
         station: s.station,
         selectedTool: s.selectedTool,
+        toolSize: s.toolSize,
         torqueSetting: s.torqueSetting,
         meterMode: s.meterMode,
         selectedCorner: s.selectedCorner,
@@ -1253,6 +1381,7 @@ export const useWorkshopStore = create<WorkshopState>()(
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<WorkshopState>;
         let job = p.job ?? null;
+        if (job && !job.case) job = null;
         if (job) {
           job = {
             ...job,

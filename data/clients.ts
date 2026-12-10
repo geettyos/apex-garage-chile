@@ -14,11 +14,26 @@ export const CLIENT_NAMES: { name: string; occupation: string }[] = [
   { name: 'Valentina Morales', occupation: 'Dueña de almacén' },
   { name: 'Don Jorge Sepúlveda', occupation: 'Agricultor' },
   { name: 'Constanza Reyes', occupation: 'Kinesióloga' },
+  { name: 'Don Ramón Gallardo', occupation: 'Colectivero' },
+  { name: 'Fernanda Castillo', occupation: 'Repartidora de delivery' },
+  { name: 'Matías Henríquez', occupation: 'Técnico en refrigeración' },
+  { name: 'Sra. Gloria Navarrete', occupation: 'Comerciante de feria' },
+  { name: 'Ignacio Bravo', occupation: 'Guardia de seguridad' },
+  { name: 'Daniela Fuentealba', occupation: 'Contadora' },
 ];
 
 export const COMUNAS = ['Maipú', 'La Florida', 'Puente Alto', 'Ñuñoa', 'Quilicura', 'San Bernardo', 'Viña del Mar', 'Concepción', 'Temuco', 'Antofagasta', 'Rancagua', 'Talca', 'La Serena', 'Peñalolén'];
 
-export const COLORS = ['Gris plata', 'Blanco perla', 'Negro', 'Rojo', 'Azul marino', 'Gris grafito', 'Champagne'];
+export const COLORS: { name: string; hex: string }[] = [
+  { name: 'Gris plata', hex: '#9aa5b4' },
+  { name: 'Blanco perla', hex: '#e7e9ee' },
+  { name: 'Negro', hex: '#22262f' },
+  { name: 'Rojo', hex: '#b3262e' },
+  { name: 'Azul marino', hex: '#1f3b73' },
+  { name: 'Gris grafito', hex: '#4b5361' },
+  { name: 'Champagne', hex: '#c9b48a' },
+  { name: 'Azul eléctrico', hex: '#1d6fd1' },
+];
 
 export const URGENCY_NOTES: Record<Urgency, string[]> = {
   baja: ['Lo puedo venir a buscar el fin de semana, sin apuro.', 'Tengo otro auto, así que tranquilo maestro.'],

@@ -1,16 +1,16 @@
 /* =====================================================================
  * APEX GARAGE CHILE — Modelo de dominio del simulador
  * Vehículos, componentes, desgaste, herramientas, mediciones,
- * órdenes de trabajo, escenarios clínicos y evaluación.
+ * órdenes de trabajo, generador de casos y evaluación.
  * ===================================================================== */
 
 // ---------------------------------------------------------------------
 // Identificadores base
 // ---------------------------------------------------------------------
-export type ArchId = 'CITY_14' | 'SUV_20' | 'PICKUP_28D';
+export type ArchId = 'CITY_14' | 'SEDAN_16T' | 'SUV_20' | 'PICKUP_28D';
 export type FuelType = 'bencina' | 'diesel';
-export type BodyType = 'hatch' | 'suv' | 'pickup';
-export type StationId = 'reception' | 'cabin' | 'engine' | 'lift';
+export type BodyType = 'hatch' | 'sedan' | 'suv' | 'pickup';
+export type StationId = 'lift' | 'wheel' | 'engine' | 'cabin';
 export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 export type Zone = Corner | 'ENGINE';
 /** 0 = piso · 1 = media altura (ruedas libres, cabina accesible) · 2 = altura total */
@@ -37,25 +37,25 @@ export const CORNER_SHORT: Record<Corner, string> = {
 // ---------------------------------------------------------------------
 // Herramientas e instrumentos
 // ---------------------------------------------------------------------
-export type WrenchTool = 'wrench8' | 'wrench10' | 'wrench12' | 'wrench14' | 'wrench17';
 export type ToolId =
   | 'hand'
   | 'impact'
   | 'ratchet'
-  | WrenchTool
-  | 'breaker'
-  | 'screwdriver'
+  | 'wrench'
   | 'torque'
   | 'vernier'
   | 'bleedKit'
   | 'dot4'
+  | 'oil'
+  | 'cleaner'
+  | 'tape'
   | 'scanner'
   | 'multimeter'
   | 'scope'
   | 'compression'
   | 'fuelGauge';
 
-export type ToolCategory = 'manual' | 'diagnostico';
+export type ToolCategory = 'mecanica' | 'diagnostico';
 
 export interface ToolDef {
   id: ToolId;
@@ -63,8 +63,11 @@ export interface ToolDef {
   short: string;
   category: ToolCategory;
   description: string;
-  sizeMm?: number;
+  /** Usa el selector de medida (dados / punta corona). */
+  sized?: boolean;
 }
+
+export const TOOL_SIZES = [8, 10, 12, 13, 14, 16, 17, 19] as const;
 
 // ---------------------------------------------------------------------
 // Componentes del vehículo
@@ -84,18 +87,31 @@ export type PartKind =
   | 'cvBoot'
   | 'ballJoint'
   | 'tieRod'
+  | 'innerTieRod'
   | 'shock'
   | 'battery'
+  | 'batteryTerminal'
+  | 'alternator'
+  | 'starter'
+  | 'fuse'
+  | 'relay'
   | 'brakeReservoir'
+  | 'oilLevel'
+  | 'radiator'
   | 'ckp'
   | 'cmp'
   | 'connector'
   | 'harness'
+  | 'maf'
+  | 'o2'
+  | 'throttle'
+  | 'fuelPump'
   | 'sparkPlug'
   | 'coil'
   | 'coilPack'
   | 'injector'
   | 'fuelRail'
+  | 'cylinder'
   | 'glowPlug'
   | 'fuelFilter'
   | 'primer'
@@ -104,10 +120,11 @@ export type PartKind =
   | 'ecu'
   | 'turbo';
 
-/** Modo de falla real (verdad de terreno del escenario). */
+/** Modo de falla real (verdad de terreno del caso). */
 export type FaultMode =
   | 'worn'
   | 'scored'
+  | 'warped'
   | 'leak'
   | 'seized'
   | 'torn'
@@ -117,11 +134,19 @@ export type FaultMode =
   | 'sulfated'
   | 'chafed'
   | 'cracked'
+  | 'carbon'
   | 'clogged'
   | 'stuck'
   | 'erratic'
   | 'contaminated'
-  | 'oversize';
+  | 'oversize'
+  | 'discharged'
+  | 'weak'
+  | 'blown'
+  | 'low';
+
+/** Modos que alteran lecturas eléctricas (multímetro / osciloscopio). */
+export const ELECTRICAL_MODES: FaultMode[] = ['open', 'short', 'sulfated', 'chafed', 'cracked', 'erratic', 'blown'];
 
 /** Defectos visibles al inspeccionar. */
 export type DefectTag =
@@ -139,13 +164,19 @@ export type DefectTag =
   | 'chafed'
   | 'cracked'
   | 'carbonTrack'
+  | 'carbon'
   | 'clogged'
   | 'rust'
   | 'dust'
   | 'seized'
-  | 'darkFluid';
+  | 'darkFluid'
+  | 'oilLeak'
+  | 'burnt'
+  | 'dirty'
+  | 'swollen'
+  | 'kinked';
 
-export type EvidenceType = 'visual' | 'measure' | 'electrical' | 'scope' | 'scan' | 'pressure' | 'roadtest';
+export type EvidenceType = 'visual' | 'measure' | 'electrical' | 'scope' | 'scan' | 'pressure' | 'roadtest' | 'compression';
 
 export type FastenerState = 'factory' | 'removed' | 'snug';
 
@@ -183,7 +214,11 @@ export type WaveType =
   | 'injectorDiesel'
   | 'ignitionPrimary'
   | 'railSensor'
-  | 'pwm';
+  | 'pwm'
+  | 'o2'
+  | 'alternator';
+
+export type DynamicReading = 'battery' | 'rps' | 'charging' | 'starter50' | 'termDrop' | 'maf' | 'tps' | 'pumpSupply' | 'o2v';
 
 export interface TestPoint {
   id: string;
@@ -199,12 +234,12 @@ export interface TestPoint {
   needs?: {
     connector?: 'connected' | 'disconnected';
     key?: 'OFF' | 'ON';
-    engine?: 'running' | 'crankOrRun';
+    engine?: 'running' | 'crankOrRun' | 'crank';
   };
   /** Pieza dueña del enchufe que condiciona la medición (por defecto, la misma pieza). */
   connectorOf?: string;
   wave?: WaveType;
-  dynamic?: 'battery' | 'rps';
+  dynamic?: DynamicReading;
   hint?: string;
 }
 
@@ -219,6 +254,8 @@ export interface BleederState {
   open: boolean;
   hose: boolean;
 }
+
+export type RepairTool = 'cleaner' | 'tape';
 
 export interface VehiclePart {
   id: string;
@@ -237,7 +274,6 @@ export interface VehiclePart {
   blockedBy: string[];
   /** Condiciones extra para montar un repuesto nuevo (p. ej. flexible desconectado). */
   replaceRequires?: string[];
-  /** Altura mínima del elevador para trabajar la pieza. */
   minLift?: LiftLevel;
   fastener?: Fastener;
   connector?: ConnectorState;
@@ -245,7 +281,8 @@ export interface VehiclePart {
   measurement?: Measurement;
   testPoints?: TestPoint[];
   catalogId?: string;
-  repairKit?: string;
+  /** Reparación sin repuesto: limpiacontactos o huincha aisladora. */
+  repairTool?: RepairTool;
   repairLabel?: string;
   /** Para reparar se requiere esta pieza con enchufe desconectado. */
   repairNeedsUnplugged?: string;
@@ -256,7 +293,6 @@ export interface VehiclePart {
   inspected: boolean;
   evidence: EvidenceType[];
   measuredValue?: number;
-  note?: string;
 }
 
 // ---------------------------------------------------------------------
@@ -271,13 +307,14 @@ export interface BrakeSystemState {
   reservoirPct: number;
   minPct: number;
   maxPct: number;
-  /** Cantidad de aire por rueda 0..100 (oculto al alumno: se infiere por burbujas y pedal). */
+  /** Cantidad de aire por rueda 0..100 (oculto: se infiere por burbujas y pedal). */
   air: Record<Corner, number>;
   lastFlow: Record<Corner, BrakeFlowSample | null>;
   bleedSequence: Corner[];
   pedalTravel: number;
   pumps: number;
   fluidDark: boolean;
+  lastPumpAt: number;
 }
 
 export interface EngineState {
@@ -294,6 +331,11 @@ export interface EngineState {
   noStartLogged: boolean;
   cutCylinder: number | null;
   cutUntil: number;
+  /** Carga de batería 0..100 (cae si el alternador no carga). */
+  batterySoc: number;
+  oilPct: number;
+  /** Intentos de arranque (bornes sulfatados: arranque intermitente). */
+  crankAttempts: number;
 }
 
 // ---------------------------------------------------------------------
@@ -317,6 +359,7 @@ export interface VehicleInfo {
   year: number;
   km: number;
   color: string;
+  colorHex: string;
   plate: string;
   vin: string;
 }
@@ -339,6 +382,7 @@ export interface Finding {
   kind: FindingKind;
   text: string;
   ok?: boolean;
+  value?: string;
 }
 
 export type LogLevel = 'info' | 'ok' | 'warn' | 'crit' | 'data';
@@ -369,22 +413,52 @@ export interface LivePenalty {
   points: number;
 }
 
-export interface Placeholders {
-  S: 'L' | 'R';
-  O: 'L' | 'R';
-  N: number;
-  M: number;
+// ---------------------------------------------------------------------
+// Casos procedurales
+// ---------------------------------------------------------------------
+export type RepairType = 'replace' | 'repair' | 'bleed' | 'refill' | 'prime' | 'oil' | 'diagnose';
+
+export interface RequiredRepair {
+  type: RepairType;
+  parts?: string[];
+  label: string;
+  weight: number;
+}
+
+export type FaultSystem = 'Frenos' | 'Tren delantero' | 'Suspensión' | 'Eléctrico' | 'Encendido' | 'Inyección' | 'Sensores' | 'Motor' | 'Diésel';
+
+/** Una falla ya resuelta (sin placeholders) dentro del caso. */
+export interface CaseFault {
+  defId: string;
+  title: string;
+  system: FaultSystem;
+  rootCause: string;
+  /** Piezas realmente defectuosas de esta falla. */
+  parts: string[];
+  /** Etiquetas de las reparaciones requeridas por esta falla. */
+  repairs: string[];
+}
+
+export interface CaseInfo {
+  code: string;
+  title: string;
+  faults: CaseFault[];
+  required: RequiredRepair[];
+  acceptable: string[];
+  focus: StationId;
+  flatRateHours: number;
+  targetMinutes: number;
+  difficulty: 1 | 2 | 3;
+  needsScan: boolean;
 }
 
 export interface Job {
   id: string;
-  scenarioId: string;
-  variantId: string;
   archId: ArchId;
+  case: CaseInfo;
   startedAt: number;
   lastWorkAt: number;
   lastRoadTestAt: number | null;
-  placeholders: Placeholders;
   client: Client;
   vehicle: VehicleInfo;
   story: string;
@@ -395,6 +469,7 @@ export interface Job {
   lift: LiftLevel;
   key: KeyPosition;
   engine: EngineState;
+  handbrake: boolean;
   dtcStored: string[];
   dtcRead: boolean;
   dtcClearedAt: number | null;
@@ -442,6 +517,7 @@ export interface ArchSpec {
   axleNutTorque: number;
   ballJointTorque: number;
   tieRodTorque: number;
+  innerTieRodTorque: number;
   shockTorque: number;
   plugTorque?: number;
   plugGap?: string;
@@ -462,6 +538,12 @@ export interface ArchSpec {
   redline: number;
   tachMax: number;
   reservoirMl: number;
+  batteryAh: number;
+  batteryCca: number;
+  alternatorA: number;
+  oilLiters: number;
+  oilSpec: string;
+  mafIdleGs?: [number, number];
 }
 
 export interface VehicleArchitecture {
@@ -479,6 +561,9 @@ export interface VehicleArchitecture {
   frontDisc: 'solid' | 'vented';
   ignition: 'coilPack' | 'cop' | 'none';
   ckpType: 'inductive' | 'hall';
+  turbo: boolean;
+  etc: boolean;
+  suspension: string;
   layout: Record<string, string>;
   spec: ArchSpec;
 }
@@ -493,47 +578,14 @@ export interface CatalogItem {
   category: CatalogCategory;
   /** Costo para el taller (CLP, IVA incl.). */
   price: number;
-  /** Unidades que entrega el paquete (p. ej. juego de pastillas = 2 lados, DOT4 = 500 ml). */
   units: number;
   unitLabel?: string;
   etaSec: [number, number];
 }
 
 // ---------------------------------------------------------------------
-// Escenarios clínicos
+// Manual técnico
 // ---------------------------------------------------------------------
-export interface FaultInjection {
-  part: string;
-  faultMode: FaultMode;
-  defects?: DefectTag[];
-  /** Rango [min, max] del valor real medido con pie de metro. */
-  measure?: [number, number];
-  health?: number;
-  /** Si es false, sólo agrega defectos cosméticos (distractor) sin marcar falla. */
-  faulty?: boolean;
-}
-
-export type RepairType = 'replace' | 'repair' | 'bleed' | 'refill' | 'prime';
-
-export interface RequiredRepair {
-  type: RepairType;
-  parts?: string[];
-  label: string;
-  weight: number;
-}
-
-export interface ScenarioVariant {
-  id: string;
-  label: string;
-  rootCause: string;
-  faults: FaultInjection[];
-  brake?: { reservoirPct?: number; air?: Record<string, number>; fluidDark?: boolean };
-  required: RequiredRepair[];
-  /** Piezas cuyo reemplazo extra no se penaliza (pares por eje, mantención preventiva). */
-  acceptable?: string[];
-  stories?: string[];
-}
-
 export interface SpecRow {
   item: string;
   value: string;
@@ -568,37 +620,16 @@ export interface DiagramWire {
 export interface Diagram {
   id: string;
   title: string;
+  system: string;
   nodes: DiagramNode[];
   wires: DiagramWire[];
 }
 
-export interface TechManual {
-  title: string;
-  specs: SpecRow[];
-  procedure: string[];
-  diagram: Diagram;
-  dtcs?: string[];
-  notes?: string[];
-}
-
-export interface ScenarioDef {
+export interface ManualSection {
   id: string;
-  code: string;
   title: string;
-  subtitle: string;
-  archId: ArchId;
-  system: string;
-  focus: StationId;
-  difficulty: 1 | 2 | 3;
-  flatRateHours: number;
-  targetMinutes: number;
-  budgetRange: [number, number];
-  stories: string[];
-  symptoms: string[];
-  history: string[];
-  skills: string[];
-  variants: ScenarioVariant[];
-  manual: TechManual;
+  procedure: string[];
+  notes?: string[];
 }
 
 // ---------------------------------------------------------------------
@@ -641,19 +672,33 @@ export interface InvoiceLine {
   total: number;
 }
 
+export interface DiagnosisItem {
+  title: string;
+  system: FaultSystem;
+  rootCause: string;
+  found: boolean;
+  fixed: boolean;
+  evidence: string[];
+}
+
 export interface EvaluationReport {
   jobId: string;
-  scenarioTitle: string;
-  variantLabel: string;
-  rootCause: string;
+  caseTitle: string;
+  caseCode: string;
   vehicle: string;
   client: string;
   score: number;
-  grade: 'A' | 'B' | 'C' | 'D';
+  /** Nota chilena 1,0 – 7,0 (exigencia 60 %). */
+  grade: number;
   gradeLabel: string;
+  passed: boolean;
   breakdown: Record<ReportCategory, number>;
   items: ReportItem[];
   criticals: string[];
+  diagnosis: DiagnosisItem[];
+  wasted: { label: string; cost: number }[];
+  wastedTotal: number;
+  protocols: { label: string; ok: boolean }[];
   invoice: InvoiceLine[];
   invoiceTotal: number;
   budget: number;
@@ -669,11 +714,10 @@ export interface EvaluationReport {
 
 export interface JobRecord {
   id: string;
-  scenarioId: string;
   title: string;
   plate: string;
   score: number;
-  grade: string;
+  grade: number;
   profit: number;
   at: number;
 }

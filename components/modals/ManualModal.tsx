@@ -1,12 +1,12 @@
 'use client';
 
 import { BookOpen, CircuitBoard, ListChecks, Table2, TriangleAlert } from 'lucide-react';
-import React, { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useWorkshopStore } from '@/store/useWorkshopStore';
 import { Modal } from '@/components/ui/Modal';
-import { SCENARIO_MAP } from '@/data/scenarios';
 import { ARCHS, DTC_DB } from '@/data/vehicles';
-import type { Diagram, DiagramNode } from '@/types/simulator';
+import { diagramsFor, nominalTable, procedures, torqueTable } from '@/data/manual';
+import type { Diagram, DiagramNode, SpecRow } from '@/types/simulator';
 
 const KIND_STYLE: Record<DiagramNode['kind'], { fill: string; stroke: string }> = {
   ecu: { fill: '#0c1a2b', stroke: '#06B6D4' },
@@ -32,8 +32,8 @@ export function WiringDiagram({ d }: { d: Diagram }) {
   const job = useWorkshopStore((s) => s.job);
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-lg border border-slate-800 bg-[#05080f] p-2">
-        <svg viewBox="0 0 900 450" className="w-full">
+      <div className="scroll-thin overflow-x-auto rounded-xl border border-slate-700/60 bg-[#05080f] p-2">
+        <svg viewBox="0 0 900 450" className="w-full min-w-[860px]">
           <defs>
             <pattern id="dgrid" width="20" height="20" patternUnits="userSpaceOnUse">
               <path d="M20 0H0V20" fill="none" stroke="#0f172a" strokeWidth={1} />
@@ -60,7 +60,7 @@ export function WiringDiagram({ d }: { d: Diagram }) {
               <g key={i}>
                 <path d={path} stroke={w.color} strokeWidth={active ? 3.2 : 2} fill="none" opacity={sel && !active ? 0.25 : 0.95} strokeDasharray={w.dashed ? '6 4' : undefined} />
                 {w.label && (
-                  <text x={(a.x + b.x) / 2} y={Math.min(a.y, b.y) - 4 + (i % 2) * 12} fontSize={9} fill={w.color} fontFamily="var(--font-mono)" textAnchor="middle" opacity={sel && !active ? 0.3 : 1}>
+                  <text x={(a.x + b.x) / 2} y={Math.min(a.y, b.y) - 4 + (i % 2) * 12} fontSize={11} fill={w.color} fontFamily="var(--font-mono)" textAnchor="middle" opacity={sel && !active ? 0.3 : 1}>
                     {w.label}
                   </text>
                 )}
@@ -72,17 +72,17 @@ export function WiringDiagram({ d }: { d: Diagram }) {
             const part = n.partId && job ? job.parts[n.partId] : null;
             return (
               <g key={n.id} className="cursor-pointer" onClick={() => setSel(sel === n.id ? null : n.id)}>
-                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill={st.fill} stroke={sel === n.id ? '#F97316' : st.stroke} strokeWidth={sel === n.id ? 2.5 : 1.4} />
-                <text x={n.x + n.w / 2} y={n.y + 16} textAnchor="middle" fontSize={11} fontWeight={700} fill="#e2e8f0">
+                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={8} fill={st.fill} stroke={sel === n.id ? '#FF5A1F' : st.stroke} strokeWidth={sel === n.id ? 2.5 : 1.4} />
+                <text x={n.x + n.w / 2} y={n.y + 16} textAnchor="middle" fontSize={12.5} fontWeight={700} fill="#f1f5f9">
                   {n.label}
                 </text>
                 {n.sub && (
-                  <text x={n.x + n.w / 2} y={n.h < 50 && (n.pinsL?.length || n.pinsR?.length) ? n.y + n.h + 11 : n.y + 29} textAnchor="middle" fontSize={9} fill="#94a3b8">
+                  <text x={n.x + n.w / 2} y={n.h < 50 && (n.pinsL?.length || n.pinsR?.length) ? n.y + n.h + 11 : n.y + 29} textAnchor="middle" fontSize={10.5} fill="#94a3b8">
                     {n.sub}
                   </text>
                 )}
                 {part?.connector && (
-                  <text x={n.x + n.w - 6} y={n.y + n.h - 6} textAnchor="end" fontSize={8} fill={part.connector.connected ? '#10B981' : '#F97316'} fontFamily="var(--font-mono)">
+                  <text x={n.x + n.w - 6} y={n.y + n.h - 6} textAnchor="end" fontSize={10} fill={part.connector.connected ? '#22C55E' : '#FF5A1F'} fontFamily="var(--font-mono)">
                     {part.connector.connected ? '● conectado' : '○ desconectado'}
                   </text>
                 )}
@@ -90,8 +90,8 @@ export function WiringDiagram({ d }: { d: Diagram }) {
                   const q = pinPos(n, 'L', i);
                   return (
                     <g key={`l${i}`}>
-                      <circle cx={q.x} cy={q.y} r={3.2} fill="#0f172a" stroke={st.stroke} />
-                      <text x={q.x + 7} y={q.y + 3} fontSize={8.5} fill="#cbd5e1" fontFamily="var(--font-mono)">
+                      <circle cx={q.x} cy={q.y} r={4} fill="#0f172a" stroke={st.stroke} strokeWidth={1.5} />
+                      <text x={q.x + 7} y={q.y + 3} fontSize={10.5} fill="#cbd5e1" fontFamily="var(--font-mono)">
                         {p}
                       </text>
                     </g>
@@ -101,8 +101,8 @@ export function WiringDiagram({ d }: { d: Diagram }) {
                   const q = pinPos(n, 'R', i);
                   return (
                     <g key={`r${i}`}>
-                      <circle cx={q.x} cy={q.y} r={3.2} fill="#0f172a" stroke={st.stroke} />
-                      <text x={q.x - 7} y={q.y + 3} fontSize={8.5} fill="#cbd5e1" textAnchor="end" fontFamily="var(--font-mono)">
+                      <circle cx={q.x} cy={q.y} r={4} fill="#0f172a" stroke={st.stroke} strokeWidth={1.5} />
+                      <text x={q.x - 7} y={q.y + 3} fontSize={10.5} fill="#cbd5e1" textAnchor="end" fontFamily="var(--font-mono)">
                         {p}
                       </text>
                     </g>
@@ -113,10 +113,10 @@ export function WiringDiagram({ d }: { d: Diagram }) {
           })}
         </svg>
       </div>
-      <div className="min-h-[56px] rounded-lg border border-slate-800 bg-slate-900/60 p-2 text-[12px]">
+      <div className="min-h-[64px] rounded-xl border border-slate-700/60 bg-slate-900/60 p-3 text-sm">
         {selected ? (
           <>
-            <div className="font-semibold text-orange-300">{selected.label}</div>
+            <div className="font-semibold text-[#FF5A1F]">{selected.label}</div>
             <div className="text-slate-300">{selected.info}</div>
           </>
         ) : (
@@ -129,109 +129,102 @@ export function WiringDiagram({ d }: { d: Diagram }) {
 
 type Tab = 'specs' | 'proc' | 'diagram' | 'dtc';
 
+function SpecTable({ title, rows }: { title: string; rows: SpecRow[] }) {
+  return (
+    <div className="rounded-xl border border-slate-700/60 bg-slate-900/50 p-3">
+      <div className="hud-title mb-2 text-sky-300">{title}</div>
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.item} className="border-t border-slate-800/70 align-top">
+              <td className="py-1.5 pr-2 text-slate-300">{r.item}</td>
+              <td className="py-1.5 pr-2 text-right font-mono font-semibold text-[#FACC15]">{r.value}</td>
+              {r.note !== undefined && <td className="hidden py-1.5 text-slate-400 lg:table-cell">{r.note}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function ManualModal() {
   const open = useWorkshopStore((s) => s.modal === 'manual');
   const openModal = useWorkshopStore((s) => s.openModal);
   const job = useWorkshopStore((s) => s.job);
-  const [tab, setTab] = useState<Tab>('specs');
+  const [tab, setTab] = useState<Tab>('diagram');
+  const [dIdx, setDIdx] = useState(0);
+  const archId = job?.archId ?? 'CITY_14';
+  const diagrams = useMemo(() => diagramsFor(archId), [archId]);
+  const procs = useMemo(() => procedures(archId), [archId]);
   if (!job) return null;
-  const sc = SCENARIO_MAP[job.scenarioId];
-  const A = ARCHS[job.archId];
-  const m = sc.manual;
-  const archRows: [string, string][] = [
-    ['Tuercas de rueda', `${A.spec.lugTorque} Nm (${A.spec.lugCount} × ${A.spec.lugSize} mm)`],
-    ['Pernos guía cáliper', `${A.spec.caliperBoltTorque} Nm (${A.spec.caliperBoltSize} mm)`],
-    ['Pernos porta-cáliper', `${A.spec.bracketBoltTorque} Nm (17 mm)`],
-    ['Despiche', `${A.spec.bleederTorque} Nm (${A.spec.bleederSize} mm)`],
-    ['Tuerca punta de eje', `${A.spec.axleNutTorque} Nm (${A.spec.axleNutSize} mm)`],
-    ['Rótula – bandeja', `${A.spec.ballJointTorque} Nm`],
-    ['Terminal de dirección', `${A.spec.tieRodTorque} Nm`],
-    ['Amortiguador inferior', `${A.spec.shockTorque} Nm`],
-    ...(A.spec.plugTorque ? ([['Bujías', `${A.spec.plugTorque} Nm · ${A.spec.plugGap}`]] as [string, string][]) : []),
-    ...(A.spec.glowTorque ? ([['Bujías incandescentes', `${A.spec.glowTorque} Nm`]] as [string, string][]) : []),
-    ['Ralentí', `${A.spec.idleRpm} rpm`],
-  ];
+  const A = ARCHS[archId];
+  const d = diagrams[Math.min(dIdx, diagrams.length - 1)];
+  const dtcs = Object.values(DTC_DB);
   return (
-    <Modal open={open} onClose={() => openModal(null)} title={m.title} icon={<BookOpen size={16} className="text-cyan-400" />} wide>
-      <div className="mb-3 flex flex-wrap gap-1.5">
+    <Modal open={open} onClose={() => openModal(null)} title={`Manual técnico — ${A.name} (${A.engineCode})`} icon={<BookOpen size={18} className="text-sky-400" />} wide>
+      <div className="no-scrollbar mb-3 flex gap-1.5 overflow-x-auto">
         {(
           [
-            ['specs', 'Valores nominales y torques', <Table2 key="a" size={13} />],
-            ['proc', 'Procedimiento', <ListChecks key="b" size={13} />],
-            ['diagram', 'Diagrama interactivo', <CircuitBoard key="c" size={13} />],
-            ['dtc', 'Códigos DTC', <TriangleAlert key="d" size={13} />],
-          ] as [Tab, string, React.ReactNode][]
+            ['diagram', 'Diagramas con pines', <CircuitBoard key="c" size={16} />],
+            ['specs', 'Valores nominales y torques', <Table2 key="a" size={16} />],
+            ['proc', 'Procedimientos', <ListChecks key="b" size={16} />],
+            ['dtc', 'Códigos DTC', <TriangleAlert key="d" size={16} />],
+          ] as [Tab, string, ReactNode][]
         ).map(([id, l, ic]) => (
-          <button key={id} className={`btn ${tab === id ? 'border-orange-500 text-orange-300' : ''}`} onClick={() => setTab(id)}>
+          <button key={id} className={`btn shrink-0 ${tab === id ? 'border-[#FF5A1F] bg-[#FF5A1F]/15 text-orange-100' : ''}`} onClick={() => setTab(id)}>
             {ic} {l}
           </button>
         ))}
       </div>
-      {tab === 'specs' && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.3fr_1fr]">
-          <table className="w-full text-[12px]">
-            <thead className="text-left text-[10px] uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-1">Ítem</th>
-                <th className="pb-1">Valor</th>
-                <th className="pb-1">Nota</th>
-              </tr>
-            </thead>
-            <tbody>
-              {m.specs.map((r) => (
-                <tr key={r.item} className="border-t border-slate-800/70">
-                  <td className="py-1 pr-2 text-slate-300">{r.item}</td>
-                  <td className="py-1 pr-2 font-mono font-semibold text-orange-300">{r.value}</td>
-                  <td className="py-1 text-slate-500">{r.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3">
-            <div className="panel-title mb-2">Tabla general de torques — {A.short}</div>
-            <table className="w-full text-[11px]">
-              <tbody>
-                {archRows.map(([k, v]) => (
-                  <tr key={k} className="border-t border-slate-800/60">
-                    <td className="py-0.5 text-slate-400">{k}</td>
-                    <td className="py-0.5 text-right font-mono text-cyan-300">{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {m.notes && (
-              <ul className="mt-3 flex flex-col gap-1 text-[11px] text-amber-200/90">
-                {m.notes.map((n) => (
-                  <li key={n}>⚠ {n}</li>
-                ))}
-              </ul>
-            )}
+      {tab === 'diagram' && d && (
+        <div className="flex flex-col gap-2">
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+            {diagrams.map((x, i) => (
+              <button key={x.id} className={`chip shrink-0 py-1 ${i === dIdx ? 'border-sky-400 bg-sky-500/15 text-sky-100' : 'border-slate-700 text-slate-300'}`} onClick={() => setDIdx(i)}>
+                {x.title}
+              </button>
+            ))}
           </div>
+          <WiringDiagram d={d} />
+        </div>
+      )}
+      {tab === 'specs' && (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <SpecTable title="Valores nominales y límites" rows={nominalTable(archId)} />
+          <SpecTable title={`Torques de apriete — ${A.short}`} rows={torqueTable(archId)} />
         </div>
       )}
       {tab === 'proc' && (
-        <ol className="flex flex-col gap-1.5">
-          {m.procedure.map((p, i) => (
-            <li key={i} className="flex gap-3 rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-2 text-[13px] text-slate-300">
-              <span className="font-mono text-orange-400">{String(i + 1).padStart(2, '0')}</span>
-              {p}
-            </li>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {procs.map((p) => (
+            <div key={p.id} className="rounded-xl border border-slate-700/60 bg-slate-900/40 p-3">
+              <div className="mb-2 font-semibold text-slate-100">{p.title}</div>
+              <ol className="flex flex-col gap-1.5 text-sm text-slate-300">
+                {p.procedure.map((step, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="font-mono text-[#FF5A1F]">{String(i + 1).padStart(2, '0')}</span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+              {p.notes && (
+                <ul className="mt-2 flex flex-col gap-1 text-sm text-amber-200">
+                  {p.notes.map((n) => (
+                    <li key={n}>⚠ {n}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
           ))}
-        </ol>
-      )}
-      {tab === 'diagram' && (
-        <div>
-          <div className="mb-2 text-sm font-semibold text-slate-200">{m.diagram.title}</div>
-          <WiringDiagram d={m.diagram} />
         </div>
       )}
       {tab === 'dtc' && (
-        <div className="flex flex-col gap-1">
-          {(m.dtcs ?? []).length === 0 && <div className="text-sm text-slate-500">Este sistema no genera DTC de motor: diagnóstico mecánico/hidráulico.</div>}
-          {(m.dtcs ?? []).map((c) => (
-            <div key={c} className="flex gap-3 rounded-md border border-slate-800 px-3 py-1.5 text-[12px]">
-              <span className="font-mono font-bold text-amber-400">{c}</span>
-              <span className="text-slate-300">{DTC_DB[c]?.text ?? 'Ver manual del fabricante'}</span>
+        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+          {dtcs.map((c) => (
+            <div key={c.code} className="flex gap-3 rounded-lg border border-slate-700/60 px-3 py-2 text-sm">
+              <span className="font-mono font-bold text-[#FACC15]">{c.code}</span>
+              <span className="text-slate-300">{c.text}</span>
             </div>
           ))}
         </div>

@@ -5,13 +5,14 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        apex: {
-          bg: '#090D16',
-          panel: '#0E1422',
-          orange: '#F97316',
-          cyan: '#06B6D4',
-          ok: '#10B981',
-          crit: '#EF4444',
+        garage: {
+          bg: '#0B1120',
+          surface: '#131C31',
+          copper: '#FF5A1F',
+          electric: '#0EA5E9',
+          yellow: '#FACC15',
+          ok: '#22C55E',
+          alert: '#EF4444',
         },
       },
       fontFamily: {

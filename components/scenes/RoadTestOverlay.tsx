@@ -46,20 +46,20 @@ export function RoadTestOverlay() {
   return (
     <AnimatePresence>
       {rt && (
-        <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <motion.div className="glass w-full max-w-4xl overflow-hidden bg-slate-950/95" initial={{ y: 30 }} animate={{ y: 0 }}>
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+        <motion.div className="fixed inset-0 z-[55] flex items-end justify-center bg-black/70 backdrop-blur-sm md:items-center md:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div className="hud w-full max-w-4xl overflow-hidden bg-[#0f172a]/95" initial={{ y: 30 }} animate={{ y: 0 }}>
+            <div className="flex items-center justify-between border-b border-slate-700/60 px-4 py-3">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <Navigation size={15} className="text-cyan-400" /> Prueba de ruta dinámica
+                <Navigation size={18} className="text-sky-400" /> Prueba de ruta dinámica
               </div>
               {!rt.active && (
-                <button className="rounded p-1 text-slate-400 hover:text-white" onClick={close}>
+                <button className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:text-white" aria-label="Cerrar" onClick={close}>
                   <X size={18} />
                 </button>
               )}
             </div>
             <div className="grid grid-cols-1 gap-0 md:grid-cols-[1.1fr_1fr]">
-              <div className="relative h-72 overflow-hidden border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
+              <div className="relative h-56 overflow-hidden border-slate-700/60 md:h-72 md:border-r bg-gradient-to-b from-slate-900 to-slate-950">
                 <svg viewBox="0 0 400 300" className="h-full w-full" preserveAspectRatio="xMidYMid slice">
                   <defs>
                     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
@@ -76,32 +76,32 @@ export function RoadTestOverlay() {
                   </motion.g>
                   <g transform="translate(200,255)">
                     <rect x={-70} y={-18} width={140} height={40} rx={10} fill="#0f172a" stroke="#334155" />
-                    <text x={0} y={8} textAnchor="middle" fontSize={22} fill="#06B6D4" fontFamily="var(--font-mono)">
+                    <text x={0} y={8} textAnchor="middle" fontSize={22} fill="#0EA5E9" fontFamily="var(--font-mono)">
                       {Math.round(speed)} km/h
                     </text>
                   </g>
                 </svg>
-                <div className="absolute left-3 top-3 font-mono text-[10px] text-slate-400">
+                <div className="absolute left-3 top-3 font-mono text-sm text-slate-300">
                   {elapsed < 2.5 ? 'TRAMO URBANO' : elapsed < 5 ? 'BAJADA CON FRENADO' : elapsed < 7 ? 'CURVAS CERRADAS / LOMOS' : 'REGRESO AL TALLER'}
                 </div>
-                <div className="absolute bottom-0 left-0 h-1 bg-cyan-500" style={{ width: `${Math.min(100, (elapsed / DURATION) * 100)}%` }} />
+                <div className="absolute bottom-0 left-0 h-1 bg-[#FF5A1F]" style={{ width: `${Math.min(100, (elapsed / DURATION) * 100)}%` }} />
               </div>
-              <div className="scroll-thin flex h-72 flex-col gap-1.5 overflow-auto p-4">
+              <div className="scroll-thin flex max-h-[40dvh] flex-col gap-1.5 overflow-auto p-4 md:h-72 md:max-h-none">
                 {events.map((e, i) => (
                   <motion.div
                     key={i}
                     initial={{ opacity: 0, x: 10 }}
                     animate={{ opacity: 1, x: 0 }}
-                    className={`rounded-md border px-2.5 py-1.5 text-[12px] ${
+                    className={`rounded-lg border px-3 py-2 text-sm ${
                       e.level === 'crit' ? 'border-red-600/60 bg-red-500/10 text-red-200' : e.level === 'warn' ? 'border-amber-600/60 bg-amber-500/10 text-amber-100' : e.level === 'ok' ? 'border-emerald-700/50 bg-emerald-500/5 text-emerald-200' : 'border-slate-800 text-slate-300'
                     }`}
                   >
-                    <span className="mr-2 font-mono text-[10px] text-slate-500">T+{e.at.toFixed(1)}s</span>
+                    <span className="mr-2 font-mono text-sm text-slate-500">T+{e.at.toFixed(1)}s</span>
                     {e.text}
                   </motion.div>
                 ))}
                 {!rt.active && (
-                  <button className="btn-primary mt-auto self-end" onClick={close}>
+                  <button className="btn-copper mt-auto self-end" onClick={close}>
                     Volver al taller
                   </button>
                 )}
